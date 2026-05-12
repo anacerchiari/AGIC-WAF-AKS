@@ -1,0 +1,98 @@
+# 01-aks-agic.yaml – AKS AGIC addon + RBAC
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agic-system
+01-aks-agic.yaml – AKS AGIC addon + RBAC
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agic-secrets
+  namespace: agic-system
+type: Opaque
+stringData:
+  subscriptionId: "<AZURE_SUBSCRIPTION_ID>"
+  resourceGroup: "<RESOURCE_GROUP_NAME>"
+  appGatewayName: "<APPLICATION_GATEWAY_NAME>"
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agic-sa
+  namespace: agic-system
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agic-cluster-role
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods", "nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["extensions"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agic-cluster-role-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agic-cluster-role
+subjects:
+  - kind: ServiceAccount
+    name: agic-sa
+    namespace: agic-system
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agic
+  namespace: agic-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agic
+  template:
+    metadata:
+      labels:
+        app: agic
+    spec:
+      serviceAccountName: agic-sa
+      containers:
+        - name: agic
+          image: mcr.microsoft.com/azure-app-gateway/kubernetes-ingress:1.8.1
+          args:
+            - --watch-namespace=
+            - --ingress-class=agic
+            - --verbosity=3
+            - --azure-subscription-id=$(AZURE_SUBSCRIPTION_ID)
+            - --azure-resource-group=$(AZURE_RESOURCE_GROUP)
+            - --azure-application-gateway-name=$(APPLICATION_GATEWAY_NAME)
+          env:
+            - name: AZURE_SUBSCRIPTION_ID
+              valueFrom:
+                secretKeyRef:
+                  name: agic-secrets
+                  key: subscriptionId
+            - name: AZURE_RESOURCE_GROUP
+              valueFrom:
+                secretKeyRef:
+                  name: agic-secrets
+                  key: resourceGroup
+            - name: APPLICATION_GATEWAY_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: agic-secrets
+                  key: appGatewayName
